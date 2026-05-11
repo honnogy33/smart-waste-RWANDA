@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Waste Rwanda</title>
+    <meta name="description" content="National Digital Waste Management Mobile Application for Rwanda.">
+    <meta name="author" content="Smart Waste Rwanda" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    
+    <!-- Browser Taskbar/Address Bar Color - Changes with Theme -->
+    <meta id="theme-color" name="theme-color" content="#10b981" />
+    <meta name="msapplication-navbutton-color" content="#10b981">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    
+    <!-- Theme Detection Script - Runs Immediately -->
+    <script>
+      (function() {
+        // Check saved theme
+        const savedTheme = localStorage.getItem('swm-theme');
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const isDark = savedTheme ? JSON.parse(savedTheme).state?.theme === 'dark' : prefersDark;
+        
+        // Set theme-color meta immediately
+        const metaThemeColor = document.getElementById('theme-color');
+        if (metaThemeColor) {
+          metaThemeColor.setAttribute('content', isDark ? '#065f46' : '#10b981');
+        }
+        
+        // Set MS application color
+        const msNav = document.querySelector('meta[name="msapplication-navbutton-color"]');
+        if (msNav) {
+          msNav.setAttribute('content', isDark ? '#065f46' : '#10b981');
+        }
+        
+        // Set Apple status bar
+        const appleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+        if (appleStatus) {
+          appleStatus.setAttribute('content', isDark ? 'black-translucent' : 'default');
+        }
+      })();
+    </script>
+    
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/db54233f-c931-4f5b-a51c-150716adfa3d/id-preview-6775312f--8913d1d3-2b08-4083-ab9b-435904d28c91.lovable.app-1777315470475.png">
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@SmartWasteRwanda" />
+    <meta name="twitter:image" content="https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/db54233f-c931-4f5b-a51c-150716adfa3d/id-preview-6775312f--8913d1d3-2b08-4083-ab9b-435904d28c91.lovable.app-1777315470475.png">
+    <meta property="og:title" content="Smart Waste Rwanda">
+  <meta name="twitter:title" content="Smart Waste Rwanda">
+  <meta property="og:description" content="National Digital Waste Management Mobile Application for Rwanda.">
+  <meta name="twitter:description" content="National Digital Waste Management Mobile Application for Rwanda.">
+</head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

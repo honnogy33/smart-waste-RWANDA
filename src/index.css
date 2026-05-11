@@ -1,0 +1,167 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 150 40% 98%;
+    --foreground: 160 30% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 160 30% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 160 30% 12%;
+
+    --primary: 152 70% 36%;
+    --primary-foreground: 0 0% 100%;
+    --primary-glow: 152 75% 50%;
+
+    --secondary: 200 90% 45%;
+    --secondary-foreground: 0 0% 100%;
+
+    --muted: 150 25% 94%;
+    --muted-foreground: 160 15% 40%;
+
+    --accent: 145 60% 92%;
+    --accent-foreground: 152 70% 25%;
+
+    --destructive: 0 75% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 142 70% 42%;
+    --warning: 38 95% 55%;
+    --info: 200 90% 50%;
+
+    --border: 150 20% 88%;
+    --input: 150 20% 90%;
+    --ring: 152 70% 36%;
+
+    --radius: 0.9rem;
+
+    --gradient-hero: linear-gradient(135deg, hsl(152 70% 36%) 0%, hsl(180 65% 42%) 50%, hsl(200 85% 50%) 100%);
+    --gradient-soft: linear-gradient(180deg, hsl(150 60% 96%) 0%, hsl(200 70% 97%) 100%);
+    --gradient-card: linear-gradient(135deg, hsl(0 0% 100%) 0%, hsl(150 40% 98%) 100%);
+    --gradient-eco: linear-gradient(135deg, hsl(152 75% 50%) 0%, hsl(142 70% 42%) 100%);
+
+    --shadow-soft: 0 4px 20px -8px hsl(152 60% 30% / 0.15);
+    --shadow-elegant: 0 20px 50px -20px hsl(152 70% 36% / 0.25);
+    --shadow-glow: 0 0 40px hsl(152 75% 50% / 0.35);
+
+    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 160 30% 20%;
+    --sidebar-primary: 152 70% 36%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 145 60% 95%;
+    --sidebar-accent-foreground: 152 70% 25%;
+    --sidebar-border: 150 20% 90%;
+    --sidebar-ring: 152 70% 36%;
+  }
+
+  .dark {
+    --background: 160 25% 5%;
+    --foreground: 150 20% 96%;
+    --card: 160 25% 8%;
+    --card-foreground: 150 20% 96%;
+    --popover: 160 25% 8%;
+    --popover-foreground: 150 20% 96%;
+    --primary: 152 70% 45%;
+    --primary-foreground: 160 30% 8%;
+    --primary-glow: 152 75% 50%;
+    --secondary: 200 80% 50%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 160 20% 12%;
+    --muted-foreground: 150 15% 65%;
+    --accent: 160 25% 14%;
+    --accent-foreground: 150 20% 96%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 70% 45%;
+    --warning: 38 95% 55%;
+    --info: 200 90% 50%;
+    --border: 160 20% 18%;
+    --input: 160 20% 15%;
+    --ring: 152 70% 45%;
+    --radius: 0.9rem;
+
+    --gradient-hero: linear-gradient(135deg, hsl(152 60% 25%) 0%, hsl(180 55% 30%) 50%, hsl(200 70% 35%) 100%);
+    --gradient-soft: linear-gradient(180deg, hsl(160 25% 8%) 0%, hsl(200 30% 10%) 100%);
+    --gradient-card: linear-gradient(135deg, hsl(160 25% 10%) 0%, hsl(150 20% 12%) 100%);
+    --gradient-eco: linear-gradient(135deg, hsl(152 65% 40%) 0%, hsl(142 60% 35%) 100%);
+
+    --shadow-soft: 0 4px 20px -8px hsl(0 0% 0% / 0.3);
+    --shadow-elegant: 0 20px 50px -20px hsl(0 0% 0% / 0.4);
+    --shadow-glow: 0 0 40px hsl(152 70% 45% / 0.2);
+
+    --sidebar-background: 160 25% 8%;
+    --sidebar-foreground: 150 20% 90%;
+    --sidebar-primary: 152 70% 45%;
+    --sidebar-primary-foreground: 160 30% 8%;
+    --sidebar-accent: 160 25% 14%;
+    --sidebar-accent-foreground: 150 20% 96%;
+    --sidebar-border: 160 20% 18%;
+    --sidebar-ring: 152 70% 45%;
+  }
+
+  /* Smooth theme transitions */
+  .theme-transition,
+  .theme-transition * {
+    transition-property: background-color, border-color, color, fill, stroke;
+    transition-duration: 300ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+  h1, h2, h3, h4, h5 {
+    font-family: 'Poppins', system-ui, sans-serif;
+    @apply tracking-tight;
+  }
+}
+
+@layer utilities {
+  .gradient-hero { background: var(--gradient-hero); }
+  .gradient-soft { background: var(--gradient-soft); }
+  .gradient-card { background: var(--gradient-card); }
+  .gradient-eco { background: var(--gradient-eco); }
+  .text-gradient {
+    background: var(--gradient-hero);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .shadow-soft { box-shadow: var(--shadow-soft); }
+  .shadow-elegant { box-shadow: var(--shadow-elegant); }
+  .shadow-glow { box-shadow: var(--shadow-glow); }
+  .transition-smooth { transition: var(--transition-smooth); }
+  .glass {
+    background: hsl(0 0% 100% / 0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.animate-fade-in { animation: fade-in 0.5s ease-out both; }
+.animate-scale-in { animation: scale-in 0.4s ease-out both; }
+.animate-float { animation: float 4s ease-in-out infinite; }
