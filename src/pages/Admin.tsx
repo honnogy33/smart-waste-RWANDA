@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,36 +8,51 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAppStore, RequestStatus } from "@/store/useAppStore";
+import { useAppStore, RequestStatus, WasteType } from "@/store/useAppStore";
+import AnalyticsOverview from "@/pages/AnalyticsOverview";
 import {
   CheckCircle2, Filter, Search, ShieldCheck, Building2, BarChart3,
   XCircle, Plus, Mic, Play, Pause, MessageSquare, Users,
-  Activity, Clock, Send, Eye, Trash2, Download, CheckSquare, Square,
+  Activity, Clock, Send, Eye, Trash2, Download, CheckSquare, Square, Smartphone,
 } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const statusStyles: Record<RequestStatus, string> = {
   Pending: "bg-amber-100 text-amber-800 border-amber-200",
   Scheduled: "bg-blue-100 text-blue-800 border-blue-200",
   "In Progress": "bg-purple-100 text-purple-800 border-purple-200",
   Completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  Rejected: "bg-rose-100 text-rose-800 border-rose-200",
 };
 const COLORS = ["hsl(var(--primary))", "hsl(var(--secondary))", "#f59e0b", "#a855f7", "#06b6d4", "#ef4444"];
 
 const Admin = () => {
   const {
-    requests, updateRequest, companies, addCompany, role,
+    requests, updateRequest, companies, addCompany, citizenCount, webReportCount, ussdReportCount, loadAdminStats, loadRequests,
     voiceReports, approveVoiceReport, rejectVoiceReport,
     notifications, pushNotification,
   } = useAppStore();
 
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
+  const [province, setProvince] = useState("all");
   const [district, setDistrict] = useState("all");
+  const [sector, setSector] = useState("all");
+  const [wasteType, setWasteType] = useState("all");
+  const [source, setSource] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [newCo, setNewCo] = useState({ name: "", phone: "", district: "", sector: "" });
+  const [selectedRequest, setSelectedRequest] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadRequests();
+    void loadAdminStats();
+  }, [loadAdminStats, loadRequests]);
 
   // Voice reports state
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -55,14 +70,23 @@ const Admin = () => {
   const filtered = useMemo(() => requests.filter((r) =>
     (!q || r.id.includes(q.toLowerCase()) || r.fullName.toLowerCase().includes(q.toLowerCase())) &&
     (status === "all" || r.status === status) &&
-    (district === "all" || r.district === district)
-  ), [requests, q, status, district]);
+    (province === "all" || r.province === province) &&
+    (district === "all" || r.district === district) &&
+    (sector === "all" || r.sector === sector) &&
+    (wasteType === "all" || r.wasteTypes.includes(wasteType as WasteType)) &&
+    (source === "all" || (r.source ?? "Web") === source) &&
+    (!dateFrom || r.createdAt.slice(0, 10) >= dateFrom) &&
+    (!dateTo || r.createdAt.slice(0, 10) <= dateTo)
+  ), [requests, q, status, province, district, sector, wasteType, source, dateFrom, dateTo]);
 
+  const provinces = Array.from(new Set(requests.map((r) => r.province))).sort();
   const districts = Array.from(new Set(requests.map((r) => r.district)));
+  const sectors = Array.from(new Set(requests.map((r) => r.sector))).sort();
+  const allWasteTypes = Array.from(new Set(requests.flatMap((r) => r.wasteTypes))).sort();
 
   // Unique citizens who reported
   const citizens = useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; count: number; latestDate: string }>();
+    const map = new Map<string, { name: string; phone: string; email?: string; province: string; district: string; sector: string; cell?: string; village?: string; houseNumber?: string; count: number; latestDate: string }>();
     requests.forEach((r) => {
       const key = r.phone || r.userId;
       const existing = map.get(key);
@@ -70,17 +94,21 @@ const Admin = () => {
         existing.count++;
         if (r.createdAt > existing.latestDate) existing.latestDate = r.createdAt;
       } else {
-        map.set(key, { name: r.fullName, phone: r.phone, count: 1, latestDate: r.createdAt });
+        map.set(key, { name: r.fullName, phone: r.phone, email: r.email, province: r.province, district: r.district, sector: r.sector, cell: r.cell, village: r.village, houseNumber: r.houseNumber, count: 1, latestDate: r.createdAt });
       }
     });
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [requests]);
 
   const stats = [
+    { l: "Registered citizens", v: citizenCount, icon: Users, color: "text-teal-600" },
     { l: "Total", v: requests.length, icon: Activity, color: "text-blue-600" },
     { l: "Pending", v: requests.filter((r) => r.status === "Pending").length, icon: Clock, color: "text-amber-600" },
-    { l: "In Progress", v: requests.filter((r) => r.status === "In Progress").length, icon: Users, color: "text-purple-600" },
+    { l: "Accepted", v: requests.filter((r) => r.status === "Scheduled" || r.status === "In Progress").length, icon: Clock, color: "text-purple-600" },
     { l: "Completed", v: requests.filter((r) => r.status === "Completed").length, icon: CheckCircle2, color: "text-emerald-600" },
+    { l: "Rejected", v: requests.filter((r) => r.status === "Rejected").length, icon: XCircle, color: "text-rose-600" },
+    { l: "Website", v: webReportCount, icon: Activity, color: "text-cyan-600" },
+    { l: "USSD", v: ussdReportCount, icon: Smartphone, color: "text-indigo-600" },
   ];
 
   // Voice report stats
@@ -103,7 +131,7 @@ const Admin = () => {
       actions.push({
         id: r.id + "-created",
         type: "Waste Report",
-        message: `${r.fullName} reported ${r.wasteTypes.join(", ")} in ${r.sector}, ${r.district}`,
+        message: `${r.fullName} reported ${r.wasteTypes.join(", ")} in ${r.sector}, ${r.district} via ${r.source ?? "Web"}`,
         time: r.createdAt,
         icon: Trash2,
       });
@@ -120,8 +148,11 @@ const Admin = () => {
     return actions.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()).slice(0, 50);
   }, [requests, voiceReports]);
 
-  const handleRespondToCitizen = (requestId: string, citizenName: string) => {
+  const handleRespondToCitizen = async (requestId: string, citizenName: string) => {
     if (!adminMessage.trim()) return toast.error("Enter a message");
+    const target = requests.find((request) => request.id === requestId) ??
+      requests.filter((request) => request.phone === requestId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (target) await updateRequest(target.id, { responseNotes: adminMessage.trim() });
     pushNotification({
       title: `Admin response to ${citizenName}`,
       message: adminMessage,
@@ -137,9 +168,9 @@ const Admin = () => {
 
     const promises = selectedRequests.map(async (id) => {
       if (bulkAction === "approve") {
-        await updateRequest(id, { status: "Scheduled" });
+        await updateRequest(id, { status: "Scheduled", responseNotes: "Your waste pickup request has been accepted." });
       } else if (bulkAction === "reject") {
-        await updateRequest(id, { status: "Completed" });
+        await updateRequest(id, { status: "Rejected", responseNotes: "This request was declined by the administration." });
       } else if (bulkAction === "complete") {
         await updateRequest(id, { status: "Completed" });
       }
@@ -152,7 +183,7 @@ const Admin = () => {
   };
 
   const exportToCSV = () => {
-    const headers = ["ID", "Citizen", "Phone", "Location", "Waste Types", "Status", "Scheduled Date", "Created At"];
+    const headers = ["ID", "Citizen", "Phone", "Location", "Waste Types", "Status", "Scheduled Date", "Source", "Created At"];
     const rows = filtered.map((r) => [
       r.id.slice(0, 8),
       r.fullName,
@@ -161,6 +192,7 @@ const Admin = () => {
       r.wasteTypes.join("; "),
       r.status,
       r.scheduledDate ? format(new Date(r.scheduledDate), "PPp") : "—",
+      r.source ?? "Web",
       format(new Date(r.createdAt), "PPp"),
     ]);
 
@@ -175,10 +207,6 @@ const Admin = () => {
     toast.success("CSV exported successfully");
   };
 
-  if (role && role !== "admin") {
-    // Show admin dashboard to all users for demo purposes
-  }
-
   return (
     <Layout>
       <section className="container py-10">
@@ -190,13 +218,17 @@ const Admin = () => {
             <h1 className="font-display text-3xl font-bold">Admin Dashboard</h1>
             <p className="text-sm text-muted-foreground">Government operations & monitoring console</p>
           </div>
+          <Button onClick={() => window.location.assign("/admin/waste-measurements/new")} className="gap-2">
+            <Plus className="h-4 w-4" />
+            Record measurement
+          </Button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 my-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-4 gap-4 my-6">
           {stats.map((s) => (
             <Card key={s.l} className="p-5 shadow-soft border-border/60 gradient-card">
               <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">{s.l} Requests</p>
+                <p className="text-sm text-muted-foreground">{s.l === "Registered citizens" ? s.l : `${s.l} Requests`}</p>
                 <s.icon className={`h-5 w-5 ${s.color}`} />
               </div>
               <p className="font-display text-3xl font-bold mt-1 text-gradient">{s.v}</p>
@@ -217,7 +249,7 @@ const Admin = () => {
           {/* ── REQUESTS TAB ── */}
           <TabsContent value="requests">
             <Card className="shadow-soft border-border/60 gradient-card">
-              <div className="p-5 border-b border-border/60 flex flex-wrap items-center gap-3">
+              <div className="p-5 border-b border-border/60 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="relative flex-1 min-w-[220px]">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by ID or name..." className="pl-9" />
@@ -226,7 +258,7 @@ const Admin = () => {
                   <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Statuses</SelectItem>
-                    {(["Pending", "Scheduled", "In Progress", "Completed"] as const).map((s) => (
+                    {(["Pending", "Scheduled", "In Progress", "Completed", "Rejected"] as const).map((s) => (
                       <SelectItem key={s} value={s}>{s}</SelectItem>
                     ))}
                   </SelectContent>
@@ -238,6 +270,24 @@ const Admin = () => {
                     {districts.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <Select value={province} onValueChange={(value) => { setProvince(value); setDistrict("all"); }}>
+                  <SelectTrigger><SelectValue placeholder="Province" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All Provinces</SelectItem>{provinces.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={sector} onValueChange={setSector}>
+                  <SelectTrigger><SelectValue placeholder="Sector" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All Sectors</SelectItem>{sectors.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={wasteType} onValueChange={setWasteType}>
+                  <SelectTrigger><SelectValue placeholder="Waste type" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All Waste Types</SelectItem>{allWasteTypes.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+                </Select>
+                <Select value={source} onValueChange={setSource}>
+                  <SelectTrigger><SelectValue placeholder="Source" /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All Sources</SelectItem><SelectItem value="Web">Website</SelectItem><SelectItem value="USSD">USSD</SelectItem></SelectContent>
+                </Select>
+                <Input aria-label="From date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+                <Input aria-label="To date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
                 <Button variant="outline" size="sm" onClick={exportToCSV}>
                   <Download className="h-4 w-4 mr-1" /> Export CSV
                 </Button>
@@ -282,9 +332,10 @@ const Admin = () => {
                       </TableHead>
                       <TableHead>Request</TableHead>
                       <TableHead>Citizen</TableHead>
-                      <TableHead>Location</TableHead>
+                      <TableHead>Complete address</TableHead>
                       <TableHead>Waste</TableHead>
                       <TableHead>Schedule</TableHead>
+                      <TableHead>Source</TableHead>
                       <TableHead>Company</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
@@ -308,9 +359,13 @@ const Admin = () => {
                         </TableCell>
                         <TableCell className="font-medium">{r.id.slice(0, 8)}</TableCell>
                         <TableCell>{r.fullName}<div className="text-xs text-muted-foreground">{r.phone}</div></TableCell>
-                        <TableCell className="text-sm">{r.sector}, {r.district}</TableCell>
+                        <TableCell className="text-sm">
+                          <div>{r.province}, {r.district}, {r.sector}</div>
+                          <div className="text-xs text-muted-foreground">{[r.cell, r.village, r.houseNumber].filter(Boolean).join(", ") || "No additional address"}</div>
+                        </TableCell>
                         <TableCell><div className="flex flex-wrap gap-1">{r.wasteTypes.map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</div></TableCell>
                         <TableCell className="text-sm">{r.scheduledDate ? format(new Date(r.scheduledDate), "PP") : "—"}</TableCell>
+                        <TableCell><Badge variant="outline">{r.source ?? "Web"}</Badge></TableCell>
                         <TableCell>
                           <Select
                             value={r.companyId ?? ""}
@@ -330,10 +385,10 @@ const Admin = () => {
                         <TableCell className="text-right space-x-1">
                           {r.status === "Pending" && (
                             <>
-                              <Button size="sm" variant="outline" onClick={() => { updateRequest(r.id, { status: "Scheduled" }); toast.success("Approved"); }}>
+                              <Button size="sm" variant="outline" onClick={() => { updateRequest(r.id, { status: "Scheduled", responseNotes: "Your waste pickup request has been accepted." }); toast.success("Approved"); }}>
                                 <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve
                               </Button>
-                              <Button size="sm" variant="ghost" onClick={() => { updateRequest(r.id, { status: "Completed" }); toast("Rejected & closed"); }}>
+                              <Button size="sm" variant="ghost" onClick={() => { updateRequest(r.id, { status: "Rejected", responseNotes: "This request was declined by the administration." }); toast("Request rejected"); }}>
                                 <XCircle className="h-3.5 w-3.5" />
                               </Button>
                             </>
@@ -343,14 +398,17 @@ const Admin = () => {
                               <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Complete
                             </Button>
                           )}
-                          <Button size="sm" variant="ghost" onClick={() => { setRespondingTo(r.id); setAdminMessage(""); }}>
+                          <Button size="sm" variant="ghost" title="Respond to citizen" aria-label="Respond to citizen" onClick={() => { setRespondingTo(r.id); setAdminMessage(""); }}>
                             <MessageSquare className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="ghost" title="View full report" onClick={() => setSelectedRequest(r.id)}>
+                            <Eye className="h-3.5 w-3.5" />
                           </Button>
                         </TableCell>
                       </TableRow>
                     ))}
                     {filtered.length === 0 && (
-                      <TableRow><TableCell colSpan={9} className="text-center py-10 text-muted-foreground">No requests match your filters.</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={10} className="text-center py-10 text-muted-foreground">No requests match your filters.</TableCell></TableRow>
                     )}
                   </TableBody>
                 </Table>
@@ -411,8 +469,9 @@ const Admin = () => {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Citizen Name</TableHead>
-                      <TableHead>Phone</TableHead>
+                      <TableHead>Citizen</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Address</TableHead>
                       <TableHead>Reports Made</TableHead>
                       <TableHead>Latest Activity</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
@@ -422,7 +481,8 @@ const Admin = () => {
                     {citizens.map((c) => (
                       <TableRow key={c.phone}>
                         <TableCell className="font-medium">{c.name}</TableCell>
-                        <TableCell>{c.phone}</TableCell>
+                        <TableCell>{c.phone}<div className="text-xs text-muted-foreground">{c.email || "No email"}</div></TableCell>
+                        <TableCell className="text-sm">{c.province}, {c.district}, {c.sector}<div className="text-xs text-muted-foreground">{[c.cell, c.village, c.houseNumber].filter(Boolean).join(", ")}</div></TableCell>
                         <TableCell>
                           <Badge variant={c.count > 2 ? "default" : "outline"}>{c.count} report{c.count > 1 ? "s" : ""}</Badge>
                         </TableCell>
@@ -444,7 +504,7 @@ const Admin = () => {
                       </TableRow>
                     ))}
                     {citizens.length === 0 && (
-                      <TableRow><TableCell colSpan={5} className="text-center py-10 text-muted-foreground">No citizens have reported waste yet.</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={6} className="text-center py-10 text-muted-foreground">No citizens have reported waste yet.</TableCell></TableRow>
                     )}
                   </TableBody>
                 </Table>
@@ -693,37 +753,46 @@ const Admin = () => {
 
           {/* ── ANALYTICS TAB ── */}
           <TabsContent value="analytics">
-            <div className="grid lg:grid-cols-2 gap-6">
-              <Card className="p-6 gradient-card border-border/60 shadow-soft">
-                <h3 className="font-display text-lg font-semibold mb-4">Requests by district</h3>
-                <div className="h-72">
-                  <ResponsiveContainer>
-                    <BarChart data={byDistrict}>
-                      <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                      <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
-                      <Tooltip contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))" }} />
-                      <Bar dataKey="value" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
-              <Card className="p-6 gradient-card border-border/60 shadow-soft">
-                <h3 className="font-display text-lg font-semibold mb-4">Waste type breakdown</h3>
-                <div className="h-72">
-                  <ResponsiveContainer>
-                    <PieChart>
-                      <Pie data={byWaste} dataKey="value" nameKey="name" outerRadius={90} label>
-                        {byWaste.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                      </Pie>
-                      <Legend />
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
-            </div>
+            <AnalyticsOverview embedded />
           </TabsContent>
         </Tabs>
+        <Dialog open={Boolean(selectedRequest)} onOpenChange={(open) => !open && setSelectedRequest(null)}>
+          {selectedRequest && (() => {
+            const report = requests.find((request) => request.id === selectedRequest);
+            if (!report) return null;
+            return (
+              <DialogContent className="glass max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle>Waste report {report.id.slice(0, 8)}</DialogTitle>
+                  <DialogDescription>Submitted {format(new Date(report.createdAt), "PPpp")}</DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <h3 className="font-semibold">Citizen</h3>
+                    <p>{report.fullName}</p>
+                    <p className="text-sm text-muted-foreground">{report.email || "No email provided"}</p>
+                    <p className="text-sm text-muted-foreground">{report.phone}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-semibold">Complete address</h3>
+                    <p>{[report.province, report.district, report.sector, report.cell, report.village, report.houseNumber].filter(Boolean).join(", ")}</p>
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <h3 className="font-semibold">Waste details</h3>
+                    <div className="flex flex-wrap gap-2">{report.wasteTypes.map((type) => <Badge key={type} variant="outline">{type}</Badge>)}</div>
+                    <p className="text-sm">{report.description || "No additional description."}</p>
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <h3 className="font-semibold">Pickup and status</h3>
+                    <p>Source: {report.source ?? "Web"}</p>
+                    <p>{report.status}{report.scheduledDate ? ` · ${format(new Date(report.scheduledDate), "PPp")}` : ""}{report.timeSlot ? ` · ${report.timeSlot}` : ""}</p>
+                    {report.responseNotes && <p className="text-sm text-muted-foreground">Response: {report.responseNotes}</p>}
+                  </div>
+                </div>
+              </DialogContent>
+            );
+          })()}
+        </Dialog>
       </section>
     </Layout>
   );
