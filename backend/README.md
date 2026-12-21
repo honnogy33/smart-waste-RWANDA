@@ -23,6 +23,12 @@ node backend/localAdminAuth.js
 
 To initialize a new database with its first admin, copy `.env.example` to `.env`, set the SQLite admin username/password and a long random JWT secret, then run `node --env-file=backend/.env backend/localAdminAuth.js` instead.
 
+### Registration locations and bot friction
+
+Registration, waste reports, and the USSD simulator share a generated nationwide province/district/sector list. Cell and village choices are loaded from the local API for the selected parent, and registration rejects inconsistent address paths. The source is the MIT-licensed [`rwanda-geo`](https://github.com/Monehin/rwanda-geo) dataset; regenerate the frontend options with `node backend/exportRwandaLocationOptions.js`. Its published counts are 5 provinces, 30 districts, 416 sectors, 2,148 cells, and 14,837 villages. Confirm the data against an authoritative Rwanda government source before relying on it for high-stakes service decisions.
+
+The local registration check uses an expiring, one-use arithmetic challenge, minimum completion time, hidden honeypot, and per-address request limits. This reduces basic bot traffic but is not a managed CAPTCHA or identity verification service; production deployments exposed to abuse should add an approved CAPTCHA provider and configure its secrets server-side.
+
 Recommendation review is limited to administrators whose usernames are explicitly listed in `SMART_WASTE_RECOMMENDATION_APPROVER_USERNAMES` (comma-separated). With the setting empty, administrators may view recommendations but cannot approve or reject them.
 
 ### Phase 2A report-count forecast

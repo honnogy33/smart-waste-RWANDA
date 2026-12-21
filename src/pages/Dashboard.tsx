@@ -15,6 +15,7 @@ const statusStyles: Record<RequestStatus, string> = {
   Scheduled: "bg-blue-100 text-blue-800 border-blue-200",
   "In Progress": "bg-purple-100 text-purple-800 border-purple-200",
   Completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  Rejected: "bg-rose-100 text-rose-800 border-rose-200",
 };
 
 const Dashboard = () => {
@@ -73,7 +74,7 @@ const Dashboard = () => {
                         <span className={cn("text-xs px-2 py-0.5 rounded-full border", statusStyles[r.status])}>{r.status}</span>
                       </div>
                       <div className="text-sm text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                        <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {r.sector}, {r.district}</span>
+                        <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {[r.province, r.district, r.sector, r.cell, r.village, r.houseNumber].filter(Boolean).join(", ")}</span>
                         {r.scheduledDate && (
                           <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> {format(new Date(r.scheduledDate), "PPP")}</span>
                         )}
@@ -82,6 +83,8 @@ const Dashboard = () => {
                       <div className="flex flex-wrap gap-1 mt-2">
                         {r.wasteTypes.map((t) => <Badge key={t} variant="outline">{t}</Badge>)}
                       </div>
+                      {r.description && <p className="mt-2 text-sm text-muted-foreground">{r.description}</p>}
+                      {r.responseNotes && <p className="mt-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm"><span className="font-semibold">Response: </span>{r.responseNotes}</p>}
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       {r.collector && (
@@ -117,7 +120,18 @@ const Dashboard = () => {
                     <p className="text-xs text-muted-foreground mt-0.5">{n.message}</p>
                   </div>
                 ))}
+                {notifications.length === 0 && <p className="text-sm text-muted-foreground">No notifications yet.</p>}
               </div>
+            </Card>
+
+            <Card className="p-6 shadow-soft border-border/60 gradient-card">
+              <h3 className="font-display text-lg font-semibold mb-3">Your profile</h3>
+              <p className="font-medium">{user?.fullName || "Citizen"}</p>
+              {user?.email && <p className="text-sm text-muted-foreground">{user.email}</p>}
+              <p className="text-sm text-muted-foreground">{user?.phone}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {[user?.province, user?.district, user?.sector, user?.cell, user?.village, user?.houseNumber].filter(Boolean).join(", ") || "Add your address when reporting waste."}
+              </p>
             </Card>
 
             <Card className="p-6 shadow-soft border-border/60 gradient-card">

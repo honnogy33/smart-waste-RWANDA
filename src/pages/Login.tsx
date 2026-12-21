@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -6,15 +6,16 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { RWANDA_LOCATIONS, nationalIdToEmail } from "@/store/useAppStore";
+import { RWANDA_LOCATIONS, nationalIdToEmail, useAppStore } from "@/store/useAppStore";
 import { Layout } from "@/components/Layout";
 import { LogIn, Recycle, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { getLocalLocationOptions, getLocalRegistrationChallenge, registerLocalCitizen, signInLocalAdmin, signInLocalCitizen } from "@/lib/localAdminAuth";
 
 const Login = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const setLocalSession = useAppStore((state) => state.setLocalSession);
   const redirectTo = (location.state as any)?.from ?? "/dashboard";
 
   // Sign in
@@ -38,40 +39,95 @@ const Login = () => {
     requestedRole: "citizen" as "citizen" | "company",
   });
   const [regLoading, setRegLoading] = useState(false);
+  const [cells, setCells] = useState<string[]>([]);
+  const [villages, setVillages] = useState<string[]>([]);
+  const [challenge, setChallenge] = useState({ challengeId: "", question: "" });
+  const [humanAnswer, setHumanAnswer] = useState("");
 
   const setReg_ = (k: string, v: string) =>
     setReg((f) => ({
       ...f,
       [k]: v,
-      ...(k === "province" ? { district: "", sector: "" } : k === "district" ? { sector: "" } : {}),
+      ...(k === "province" ? { district: "", sector: "", cell: "", village: "" }
+        : k === "district" ? { sector: "", cell: "", village: "" }
+          : k === "sector" ? { cell: "", village: "" }
+            : k === "cell" ? { village: "" }
+              : {}),
     }));
 
   const districts = reg.province ? Object.keys(RWANDA_LOCATIONS[reg.province] ?? {}) : [];
   const sectors = reg.district ? RWANDA_LOCATIONS[reg.province]?.[reg.district] ?? [] : [];
 
+  useEffect(() => {
+    if (!reg.province || !reg.district || !reg.sector) {
+      setCells([]);
+      return;
+    }
+    let cancelled = false;
+    getLocalLocationOptions({ level: "cells", province: reg.province, district: reg.district, sector: reg.sector })
+      .then((options) => { if (!cancelled) setCells(options); })
+      .catch(() => { if (!cancelled) setCells([]); });
+    return () => { cancelled = true; };
+  }, [reg.province, reg.district, reg.sector]);
+
+  useEffect(() => {
+    if (!reg.province || !reg.district || !reg.sector || !reg.cell) {
+      setVillages([]);
+      return;
+    }
+    let cancelled = false;
+    getLocalLocationOptions({ level: "villages", province: reg.province, district: reg.district, sector: reg.sector, cell: reg.cell })
+      .then((options) => { if (!cancelled) setVillages(options); })
+      .catch(() => { if (!cancelled) setVillages([]); });
+    return () => { cancelled = true; };
+  }, [reg.province, reg.district, reg.sector, reg.cell]);
+
+  const loadHumanChallenge = async () => {
+    setHumanAnswer("");
+    try {
+      setChallenge(await getLocalRegistrationChallenge());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Human verification is unavailable.");
+    }
+  };
+
   const onSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!signIn.nationalId || !signIn.password) {
-      toast.error("Enter your National ID and password");
+      toast.error("Enter your National ID or admin username and password");
       return;
     }
     setSignInLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: nationalIdToEmail(signIn.nationalId),
-      password: signIn.password,
-    });
-    setSignInLoading(false);
-    if (error) {
-      toast.error(error.message.includes("Invalid") ? "Invalid National ID or password" : error.message);
+    const identifier = signIn.nationalId.trim();
+    const isAdminLogin = identifier.toLowerCase() === "smartwaste2026";
+    if (isAdminLogin) {
+      try {
+        const admin = await signInLocalAdmin(identifier, signIn.password);
+        setLocalSession(admin);
+        toast.success("Administrator signed in");
+        navigate("/admin", { replace: true });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Admin sign-in failed.");
+      } finally {
+        setSignInLoading(false);
+      }
       return;
     }
-    toast.success("Welcome back 🌿");
-    navigate(redirectTo, { replace: true });
+    try {
+      const citizen = await signInLocalCitizen(identifier, signIn.password);
+      setLocalSession(citizen);
+      toast.success("Welcome back");
+      navigate(redirectTo, { replace: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sign-in failed.");
+    } finally {
+      setSignInLoading(false);
+    }
   };
 
   const onRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reg.fullName || !reg.nationalId || !reg.phone || !reg.password || !reg.province || !reg.district || !reg.sector) {
+    if (!reg.fullName || !reg.nationalId || !reg.phone || !reg.password || !reg.province || !reg.district || !reg.sector || !reg.cell || !reg.village) {
       toast.error("Please fill all required fields");
       return;
     }
@@ -83,40 +139,38 @@ const Login = () => {
       toast.error("Passwords do not match");
       return;
     }
-    setRegLoading(true);
-    const { error } = await supabase.auth.signUp({
-      email: nationalIdToEmail(reg.nationalId),
-      password: reg.password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/dashboard`,
-        data: {
-          full_name: reg.fullName,
-          national_id: reg.nationalId,
-          phone: reg.phone,
-          province: reg.province,
-          district: reg.district,
-          sector: reg.sector,
-          cell: reg.cell,
-          village: reg.village,
-          house_number: reg.houseNumber,
-          requested_role: reg.requestedRole,
-        },
-      },
-    });
-    setRegLoading(false);
-    if (error) {
-      const msg = error.message.toLowerCase();
-      if (msg.includes("already") || msg.includes("registered")) {
-        toast.error("This National ID is already registered. Please sign in instead.");
-      } else if (msg.includes("pwned") || msg.includes("compromised")) {
-        toast.error("This password has appeared in a data breach. Please choose another.");
-      } else {
-        toast.error(error.message);
-      }
+    if (!challenge.challengeId || !humanAnswer.trim()) {
+      toast.error("Complete the human verification question.");
       return;
     }
-    toast.success("Account created! Welcome to Smart Waste Rwanda 🌿");
-    navigate(redirectTo, { replace: true });
+    setRegLoading(true);
+    try {
+      const account = await registerLocalCitizen({
+        fullName: reg.fullName,
+        nationalId: reg.nationalId,
+        phone: reg.phone,
+        email: reg.email,
+        password: reg.password,
+        province: reg.province,
+        district: reg.district,
+        sector: reg.sector,
+        cell: reg.cell,
+        village: reg.village,
+        houseNumber: reg.houseNumber,
+        requestedRole: reg.requestedRole,
+        challengeId: challenge.challengeId,
+        humanAnswer: humanAnswer.trim(),
+        website: new FormData(e.currentTarget).get("website")?.toString() ?? "",
+      });
+      setLocalSession(account);
+      toast.success("Account created. Welcome to Smart Waste Rwanda.");
+      navigate(redirectTo, { replace: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Account registration failed.");
+      await loadHumanChallenge();
+    } finally {
+      setRegLoading(false);
+    }
   };
 
   return (
@@ -130,7 +184,7 @@ const Login = () => {
             Access <span className="text-gradient">Smart Waste Rwanda</span>
           </h1>
           <p className="text-muted-foreground">
-            Sign in with your National ID to manage pickups, view your request history, and earn eco-points.
+            Citizens and administrators use this shared sign-in. Your account role opens the appropriate dashboard.
             New citizens can register in under a minute.
           </p>
           <Card className="p-5 gradient-card border-border/60 shadow-soft">
@@ -141,7 +195,7 @@ const Login = () => {
               <div>
                 <p className="font-semibold">Government-grade security</p>
                 <p className="text-sm text-muted-foreground">
-                  Your password is hashed and your data is protected by row-level security.
+                  Passwords are salted and hashed on the server; report access is limited by account role.
                 </p>
               </div>
             </div>
@@ -149,7 +203,7 @@ const Login = () => {
         </div>
 
         <Card className="lg:col-span-3 p-6 md:p-8 shadow-elegant border-border/60 gradient-card animate-fade-in">
-          <Tabs defaultValue="signin" className="w-full">
+          <Tabs defaultValue="signin" onValueChange={(value) => { if (value === "register") void loadHumanChallenge(); }} className="w-full">
             <TabsList className="grid grid-cols-2 mb-6">
               <TabsTrigger value="signin"><LogIn className="h-4 w-4 mr-2" /> Sign In</TabsTrigger>
               <TabsTrigger value="register"><UserPlus className="h-4 w-4 mr-2" /> Register</TabsTrigger>
@@ -157,15 +211,15 @@ const Login = () => {
 
             <TabsContent value="signin">
               <h2 className="font-display text-xl font-bold mb-1">Sign in to your account</h2>
-              <p className="text-sm text-muted-foreground mb-6">Use your National ID and password.</p>
+              <p className="text-sm text-muted-foreground mb-6">Use your National ID, phone, or admin username and password.</p>
               <form onSubmit={onSignIn} className="space-y-4">
                 <div>
-                  <Label>National ID *</Label>
+                  <Label>National ID, phone, or admin username *</Label>
                   <Input
                     autoComplete="username"
                     value={signIn.nationalId}
                     onChange={(e) => setSignIn((s) => ({ ...s, nationalId: e.target.value }))}
-                    placeholder="1 1990 8 ..."
+                    placeholder="National ID, phone, or admin username"
                   />
                 </div>
                 <div>
@@ -189,7 +243,11 @@ const Login = () => {
               <p className="text-sm text-muted-foreground mb-6">
                 Register with your National ID and address to start using the service.
               </p>
-              <form onSubmit={onRegister} className="grid sm:grid-cols-2 gap-4">
+              <form onSubmit={onRegister} className="relative grid sm:grid-cols-2 gap-4">
+                <div className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden" aria-hidden="true">
+                  <Label htmlFor="registration-website">Website</Label>
+                  <Input id="registration-website" name="website" autoComplete="off" tabIndex={-1} />
+                </div>
                 <div className="sm:col-span-2">
                   <Label>Full Name *</Label>
                   <Input value={reg.fullName} onChange={(e) => setReg_("fullName", e.target.value)} placeholder="e.g. Aline Uwase" />
@@ -243,12 +301,22 @@ const Login = () => {
                   </Select>
                 </div>
                 <div>
-                  <Label>Cell</Label>
-                  <Input value={reg.cell} onChange={(e) => setReg_("cell", e.target.value)} placeholder="Cell" />
+                  <Label>Cell *</Label>
+                  <Select value={reg.cell} onValueChange={(v) => setReg_("cell", v)} disabled={!reg.sector || cells.length === 0}>
+                    <SelectTrigger><SelectValue placeholder={reg.sector ? "Select cell" : "Select sector first"} /></SelectTrigger>
+                    <SelectContent>
+                      {cells.map((cell) => <SelectItem key={cell} value={cell}>{cell}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div>
-                  <Label>Village</Label>
-                  <Input value={reg.village} onChange={(e) => setReg_("village", e.target.value)} placeholder="Village" />
+                  <Label>Village *</Label>
+                  <Select value={reg.village} onValueChange={(v) => setReg_("village", v)} disabled={!reg.cell || villages.length === 0}>
+                    <SelectTrigger><SelectValue placeholder={reg.cell ? "Select village" : "Select cell first"} /></SelectTrigger>
+                    <SelectContent>
+                      {villages.map((village) => <SelectItem key={village} value={village}>{village}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div>
                   <Label>House Number</Label>
@@ -264,6 +332,11 @@ const Login = () => {
                       <SelectItem value="company">Waste Collection Company</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <Label htmlFor="human-answer">Human verification: {challenge.question || "Loading verification question…"} *</Label>
+                  <Input id="human-answer" inputMode="numeric" value={humanAnswer} onChange={(e) => setHumanAnswer(e.target.value)} placeholder="Answer" />
                 </div>
 
                 <div className="sm:col-span-2 flex items-center justify-between gap-3 pt-2">

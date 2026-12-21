@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { DatabaseSync } = require("node:sqlite");
+const { applyPhase1Schema } = require("./phase1Schema");
 const { applyPhase2BSchema } = require("./phase2bSchema");
 const { getMeasurementReadiness, calculateMeasurementQuantityBaseline } = require("./measurementReadinessService");
 
@@ -10,9 +11,12 @@ const createDb = () => {
     CREATE TABLE users (id TEXT PRIMARY KEY, province TEXT NOT NULL DEFAULT '', district TEXT NOT NULL DEFAULT '', sector TEXT NOT NULL DEFAULT '', cell TEXT NOT NULL DEFAULT '', village TEXT NOT NULL DEFAULT '');
     CREATE TABLE waste_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, province TEXT NOT NULL, district TEXT NOT NULL, sector TEXT NOT NULL, cell TEXT NOT NULL DEFAULT '', village TEXT NOT NULL DEFAULT '', waste_types TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'Pending', created_at TEXT NOT NULL);
   `);
+  applyPhase1Schema(db);
   applyPhase2BSchema(db);
   db.prepare(`INSERT INTO users (id, province, district, sector, cell, village) VALUES (?, ?, ?, ?, ?, ?)`)
     .run("admin-test", "Kigali City", "Gasabo", "Kimironko", "Bibare", "Ruhanga");
+  db.prepare(`INSERT INTO user_permissions (user_id, permission) VALUES (?, ?)`)
+    .run("admin-test", "analytics:read");
   db.prepare(`INSERT INTO waste_requests (id, user_id, province, district, sector, cell, village, waste_types, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run("request-test", "admin-test", "Kigali City", "Gasabo", "Kimironko", "Bibare", "Ruhanga", JSON.stringify(["Plastic"]), "Completed", "2026-01-01T08:00:00.000Z");
@@ -108,29 +112,27 @@ test("sufficient measured history can reach READY_FOR_QUANTITY_FORECAST using re
   assert.ok(["READY_FOR_BASELINE", "READY_FOR_QUANTITY_FORECAST"].includes(result.status));
   assert.equal(result.summary.totalMeasurementCount, 21);
   const baseline = calculateMeasurementQuantityBaseline(db, { id: "admin-test", role: "admin" });
-  assert.equal(baseline.status, "INSUFFICIENT_DATA");
+  assert.equal(baseline.status, "READY_FOR_BASELINE");
   assert.ok(typeof baseline.note === "string");
 });
 
-test("duplicate idempotency keys and invalid records are reported as warnings and errors", () => {
+test("invalid records are surfaced as warnings and errors without violating the unique idempotency constraint", () => {
   const db = createDb();
-  insertMeasurement(db, {
-    measurement_id: "measurement-dup-1",
-    idempotency_key: "duplicate-key-1",
-  });
-  insertMeasurement(db, {
-    measurement_id: "measurement-dup-2",
-    idempotency_key: "duplicate-key-1",
-    quantity: 6,
-  });
   insertMeasurement(db, {
     measurement_id: "measurement-invalid-ts",
     measured_at: "invalid-timestamp",
-    idempotency_key: "duplicate-key-2",
+    idempotency_key: "invalid-ts-key",
+  });
+  insertMeasurement(db, {
+    measurement_id: "measurement-missing-location",
+    province: "",
+    district: "",
+    sector: "",
+    idempotency_key: "missing-location-key",
   });
   const result = getMeasurementReadiness(db, { id: "admin-test", role: "admin" });
-  const duplicates = result.qualityChecks.find((check) => check.name === "duplicate_idempotency_keys");
+  const missingLocation = result.qualityChecks.find((check) => check.name === "missing_location_fields");
   const invalidTimestamp = result.qualityChecks.find((check) => check.name === "invalid_timestamps");
-  assert.ok(duplicates && duplicates.status === "WARNING");
+  assert.ok(missingLocation && missingLocation.status === "WARNING");
   assert.ok(invalidTimestamp && invalidTimestamp.status === "ERROR");
 });

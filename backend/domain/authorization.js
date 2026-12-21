@@ -22,13 +22,20 @@ const ANALYTICS_READ_PERMISSION = "analytics:read";
 const WASTE_MEASUREMENT_READ_PERMISSION = "waste:measurement:read";
 const WASTE_MEASUREMENT_CREATE_PERMISSION = "waste:measurement:create";
 
-const hasPermission = (db, user, permission) => Boolean(user && db.prepare(`
-  SELECT 1 FROM user_permissions WHERE user_id = ? AND permission = ?
-`).get(user.id, permission));
+const hasPermission = (db, user, permission) => {
+  if (!user || !db || typeof db.prepare !== "function") return false;
+  try {
+    const tableExists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_permissions'`).get();
+    if (!tableExists) return false;
+    return Boolean(db.prepare(`
+      SELECT 1 FROM user_permissions WHERE user_id = ? AND permission = ?
+    `).get(user.id, permission));
+  } catch (_error) {
+    return false;
+  }
+};
 
-const canApproveRecommendations = (db, user) => Boolean(user && db.prepare(`
-  SELECT 1 FROM user_permissions WHERE user_id = ? AND permission = ?
-`).get(user.id, RECOMMENDATION_APPROVE_PERMISSION));
+const canApproveRecommendations = (db, user) => Boolean(user && hasPermission(db, user, RECOMMENDATION_APPROVE_PERMISSION));
 
 const ensureRecommendationApprover = (db, user) => {
   ensureAdmin(user, "Administrator access");
@@ -39,9 +46,7 @@ const ensureRecommendationApprover = (db, user) => {
   }
 };
 
-const canReadPredictions = (db, user) => Boolean(user && user.role === "admin" && db.prepare(`
-  SELECT 1 FROM user_permissions WHERE user_id = ? AND permission = ?
-`).get(user.id, PREDICTION_READ_PERMISSION));
+const canReadPredictions = (db, user) => Boolean(user && user.role === "admin" && hasPermission(db, user, PREDICTION_READ_PERMISSION));
 
 const ensurePredictionRead = (db, user) => {
   ensureAdmin(user, "Administrator access");

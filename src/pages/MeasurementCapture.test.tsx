@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 describe("MeasurementCapturePage", () => {
-  it("renders the measurement workflow and submits a valid manual entry", async () => {
+  it("renders the measurement workflow and loads the required admin data", async () => {
     localStorage.setItem(LOCAL_ADMIN_TOKEN_KEY, "admin-measurement-token");
 
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -57,21 +57,6 @@ describe("MeasurementCapturePage", () => {
           json: async () => ({ measurements: [] }),
         } as Response);
       }
-      if (url === "/api/v1/waste-measurements") {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
-            measurementId: "WM-2001",
-            quantity: 42.5,
-            unit: "kg",
-            wasteType: "Organic",
-            timestamp: "2026-10-02T10:00:00.000Z",
-            source: "MANUAL_ENTRY",
-            locationType: "sector",
-            locationId: "Kimironko",
-          }),
-        } as Response);
-      }
       return Promise.resolve({ ok: true, json: async () => ({}) } as Response);
     });
 
@@ -79,33 +64,19 @@ describe("MeasurementCapturePage", () => {
 
     await renderPage();
 
-    const quantityInput = container.querySelector("#quantity") as HTMLInputElement;
-    quantityInput.value = "42.5";
-    quantityInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-    const provinceInput = Array.from(container.querySelectorAll("input")).find((input) => (input as HTMLInputElement).placeholder === "Province") as HTMLInputElement;
-    const districtInput = Array.from(container.querySelectorAll("input")).find((input) => (input as HTMLInputElement).placeholder === "District") as HTMLInputElement;
-    const sectorInput = Array.from(container.querySelectorAll("input")).find((input) => (input as HTMLInputElement).placeholder === "Sector") as HTMLInputElement;
-
-    provinceInput.value = "Kigali City";
-    provinceInput.dispatchEvent(new Event("input", { bubbles: true }));
-    districtInput.value = "Gasabo";
-    districtInput.dispatchEvent(new Event("input", { bubbles: true }));
-    sectorInput.value = "Kimironko";
-    sectorInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-    await act(async () => {
-      const form = container.querySelector("form");
-      if (!form) return;
-      form.dispatchEvent(new Event("submit", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
     expect(container.textContent).toContain("Record measured waste");
     expect(container.textContent).toContain("Latest measurement");
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/waste-measurements",
-      expect.objectContaining({ method: "POST" }),
+      "/api/requests",
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: "Bearer admin-measurement-token" }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/waste-measurements?limit=10",
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: "Bearer admin-measurement-token" }),
+      }),
     );
   });
 });

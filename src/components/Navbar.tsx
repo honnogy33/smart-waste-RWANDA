@@ -1,5 +1,5 @@
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Bell, Building2, LayoutDashboard, LogOut, Menu, Mic, Moon, Recycle, Shield, Smartphone, Sparkles, Sun, X, Languages } from "lucide-react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { BarChart3, Bell, Building2, LayoutDashboard, LogOut, Menu, Mic, Moon, Recycle, Shield, Smartphone, Sparkles, Sun, X, Languages } from "lucide-react";
 import { useState } from "react";
 import { useAppStore } from "@/store/useAppStore";
 import { Button } from "@/components/ui/button";
@@ -18,18 +18,20 @@ export const Navbar = () => {
   const { lang, setLang } = useI18n();
   const t = useT();
   const navigate = useNavigate();
-  const loc = useLocation();
   const unread = notifications.filter((n) => !n.read).length;
 
   const links = [
     { to: "/", label: t("nav.home"), show: true },
-    { to: "/report", label: t("nav.report"), show: true },
-    { to: "/community", label: "Community", show: true },
-    { to: "/schedule", label: t("nav.schedule"), show: true },
-    { to: "/dashboard", label: t("nav.dashboard"), show: isAuthed },
-    { to: "/rewards", label: t("nav.rewards"), show: isAuthed },
+    { to: "/about", label: "About Us", show: true },
+    { to: "/contact", label: "Contact Us", show: true },
+    { to: "/report", label: t("nav.report"), show: role !== "admin" },
+    { to: "/community", label: "Community", show: role !== "admin" },
+    { to: "/schedule", label: t("nav.schedule"), show: role !== "admin" },
+    { to: "/dashboard", label: t("nav.dashboard"), show: isAuthed && role !== "admin" },
+    { to: "/rewards", label: t("nav.rewards"), show: isAuthed && role !== "admin" },
     { to: "/ussd", label: t("nav.ussd"), show: true },
     { to: "/company", label: t("nav.company"), show: role === "company" || role === "admin" },
+    { to: "/analytics", label: "Analytics", show: role === "admin" },
     { to: "/admin", label: t("nav.admin"), show: role === "admin" },
   ].filter((l) => l.show);
 
@@ -43,11 +45,11 @@ export const Navbar = () => {
           <span className="hidden sm:inline">Smart Waste <span className="text-gradient">Rwanda</span></span>
         </Link>
 
-        <nav className="hidden lg:flex items-center gap-1">
+        <nav className="hidden xl:flex min-w-0 items-center gap-0">
           {links.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.to === "/"}
               className={({ isActive }) => cn(
-                "px-3 py-2 rounded-lg text-sm font-medium transition-smooth",
+                "whitespace-nowrap px-2 py-2 rounded-lg text-xs font-medium transition-smooth",
                 isActive ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
               )}>{l.label}</NavLink>
           ))}
@@ -100,16 +102,6 @@ export const Navbar = () => {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate("/admin")}
-            className="hidden sm:inline-flex gap-1.5 border-emerald-500/50 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-          >
-            <Shield className="h-4 w-4" />
-            <span className="text-xs font-semibold">Admin</span>
-          </Button>
-
           <DropdownMenu onOpenChange={(o) => o && markAllRead()}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="relative">
@@ -156,8 +148,8 @@ export const Navbar = () => {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => navigate("/dashboard")}><LayoutDashboard className="mr-2 h-4 w-4" /> {t("nav.dashboard")}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => navigate("/rewards")}><Sparkles className="mr-2 h-4 w-4" /> {t("nav.rewards")}</DropdownMenuItem>
+                {role !== "admin" && <DropdownMenuItem onClick={() => navigate("/dashboard")}><LayoutDashboard className="mr-2 h-4 w-4" /> {t("nav.dashboard")}</DropdownMenuItem>}
+                {role !== "admin" && <DropdownMenuItem onClick={() => navigate("/rewards")}><Sparkles className="mr-2 h-4 w-4" /> {t("nav.rewards")}</DropdownMenuItem>}
                 <DropdownMenuItem onClick={() => navigate("/ussd")}><Smartphone className="mr-2 h-4 w-4" /> USSD</DropdownMenuItem>
                 {(role === "company" || role === "admin") && (
                   <DropdownMenuItem onClick={() => navigate("/company")}><Building2 className="mr-2 h-4 w-4" /> {t("nav.company")}</DropdownMenuItem>
@@ -165,6 +157,7 @@ export const Navbar = () => {
                 {role === "admin" && (
                   <>
                     <DropdownMenuItem onClick={() => navigate("/admin")}><Shield className="mr-2 h-4 w-4" /> {t("nav.admin")}</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate("/analytics")}><BarChart3 className="mr-2 h-4 w-4" /> Analytics</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => navigate("/admin/voice-reports")}><Mic className="mr-2 h-4 w-4" /> Voice Reports</DropdownMenuItem>
                   </>
                 )}
@@ -178,14 +171,14 @@ export const Navbar = () => {
             </Button>
           )}
 
-          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(!open)}>
+          <Button variant="ghost" size="icon" className="xl:hidden" aria-label={open ? "Close navigation menu" : "Open navigation menu"} onClick={() => setOpen(!open)}>
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </div>
       </div>
 
       {open && (
-        <div className="lg:hidden border-t border-border/60 bg-card animate-fade-in">
+        <div className="xl:hidden border-t border-border/60 bg-card animate-fade-in">
           <div className="container py-3 flex flex-col gap-1">
             {links.map((l) => (
               <NavLink key={l.to} to={l.to} end={l.to === "/"} onClick={() => setOpen(false)}
@@ -194,12 +187,6 @@ export const Navbar = () => {
                   isActive ? "bg-accent text-accent-foreground" : "hover:bg-accent/60"
                 )}>{l.label}</NavLink>
             ))}
-            <button
-              onClick={() => { setOpen(false); navigate("/admin"); }}
-              className="px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-            >
-              <Shield className="h-4 w-4" /> Admin Dashboard
-            </button>
             {!isAuthed && <Button onClick={() => { setOpen(false); navigate("/login"); }} className="gradient-eco border-0 mt-2">{t("nav.signin")}</Button>}
           </div>
         </div>

@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { supabase } from "@/integrations/supabase/client";
+import type { LocalAdminUser } from "@/lib/localAdminAuth";
 
-export type RequestStatus = "Pending" | "Scheduled" | "In Progress" | "Completed";
+export type RequestStatus = "Pending" | "Scheduled" | "In Progress" | "Completed" | "Rejected";
 export type WasteType = "Plastic" | "Organic" | "Mixed" | "E-Waste" | "Paper" | "Glass";
 export type AppRole = "citizen" | "company" | "admin";
 
@@ -25,9 +26,13 @@ export interface WasteRequest {
   userId: string;
   fullName: string;
   phone: string;
+  email?: string;
   province: string;
   district: string;
   sector: string;
+  cell?: string;
+  village?: string;
+  houseNumber?: string;
   wasteTypes: WasteType[];
   description?: string;
   scheduledDate?: string;
@@ -35,6 +40,8 @@ export interface WasteRequest {
   status: RequestStatus;
   collector?: string;
   companyId?: string;
+  responseNotes?: string;
+  source?: "Web" | "USSD";
   createdAt: string;
 }
 
@@ -70,19 +77,27 @@ interface AppState {
   isAuthed: boolean;
   authReady: boolean;
   role: AppRole | null;
+  isLocalSession: boolean;
   requests: WasteRequest[];
+  citizenCount: number;
+  webReportCount: number;
+  ussdReportCount: number;
   companies: Company[];
   notifications: NotificationItem[];
   voiceReports: VoiceReport[];
   setSession: (session: any) => void;
+  setLocalSession: (user: LocalAdminUser | null) => void;
   loadProfile: () => Promise<void>;
   loadRole: () => Promise<void>;
   loadRequests: () => Promise<void>;
+  loadAdminStats: () => Promise<void>;
   loadCompanies: () => Promise<void>;
   loadNotifications: () => Promise<void>;
   logout: () => Promise<void>;
   addRequest: (r: Omit<WasteRequest, "id" | "createdAt" | "status">) => Promise<WasteRequest | null>;
-  updateRequest: (id: string, patch: Partial<WasteRequest>) => Promise<void>;
+  addUssdRequest: (r: Omit<WasteRequest, "id" | "createdAt" | "status" | "source">) => Promise<WasteRequest | null>;
+  bookCitizenAppointment: (id: string, scheduledDate: string, timeSlot: NonNullable<WasteRequest["timeSlot"]>) => Promise<boolean>;
+  updateRequest: (id: string, patch: Partial<WasteRequest>) => Promise<boolean>;
   addCompany: (c: Omit<Company, "id">) => Promise<void>;
   pushNotification: (n: { title: string; message: string }) => Promise<void>;
   markAllRead: () => Promise<void>;
@@ -96,9 +111,13 @@ const rowToRequest = (row: any): WasteRequest => ({
   userId: row.user_id,
   fullName: row.full_name,
   phone: row.phone,
+  email: row.email ?? undefined,
   province: row.province,
   district: row.district,
   sector: row.sector,
+  cell: row.cell ?? undefined,
+  village: row.village ?? undefined,
+  houseNumber: row.house_number ?? undefined,
   wasteTypes: (row.waste_types ?? []) as WasteType[],
   description: row.description ?? undefined,
   scheduledDate: row.scheduled_date ?? undefined,
@@ -106,6 +125,8 @@ const rowToRequest = (row: any): WasteRequest => ({
   status: row.status,
   collector: row.collector ?? undefined,
   companyId: row.company_id ?? undefined,
+  responseNotes: row.response_notes ?? undefined,
+  source: row.source === "USSD" ? "USSD" : "Web",
   createdAt: row.created_at,
 });
 
@@ -129,13 +150,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
   isAuthed: false,
   authReady: false,
   role: null,
+  isLocalSession: false,
   requests: [],
+  citizenCount: 0,
+  webReportCount: 0,
+  ussdReportCount: 0,
   companies: [],
   notifications: [],
 
   setSession: (session) => {
     if (session?.user) {
-      set({ isAuthed: true, authReady: true });
+      set({ isAuthed: true, authReady: true, isLocalSession: false });
       setTimeout(() => {
         get().loadProfile();
         get().loadRole();
@@ -144,8 +169,42 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().loadNotifications();
       }, 0);
     } else {
-      set({ isAuthed: false, user: null, role: null, requests: [], notifications: [], authReady: true });
+      if (get().isLocalSession) return;
+      set({ isAuthed: false, user: null, role: null, isLocalSession: false, requests: [], notifications: [], authReady: true });
     }
+  },
+
+  setLocalSession: (localUser) => {
+    set({
+    user: localUser ? {
+      id: localUser.id,
+      fullName: localUser.fullName,
+      nationalId: localUser.nationalId,
+      phone: localUser.phone,
+      email: localUser.email,
+      province: localUser.province,
+      district: localUser.district,
+      sector: localUser.sector,
+      cell: localUser.cell,
+      village: localUser.village,
+      houseNumber: localUser.houseNumber,
+      ecoPoints: localUser.ecoPoints,
+    } : null,
+    isAuthed: Boolean(localUser),
+    authReady: true,
+    role: localUser?.role ?? null,
+    isLocalSession: Boolean(localUser),
+    requests: [],
+    companies: get().companies,
+    notifications: [],
+    citizenCount: localUser?.role === "admin" ? get().citizenCount : 0,
+    webReportCount: localUser?.role === "admin" ? get().webReportCount : 0,
+    ussdReportCount: localUser?.role === "admin" ? get().ussdReportCount : 0,
+    });
+    if (localUser) setTimeout(() => {
+      void get().loadRequests();
+      if (localUser.role === "admin") void get().loadAdminStats();
+    }, 0);
   },
 
   loadProfile: async () => {
@@ -170,8 +229,27 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   loadRequests: async () => {
+    const { isLocalSession } = get();
+    if (isLocalSession) {
+      const token = localStorage.getItem("smart-waste.local-admin-token");
+      if (!token) return;
+      const response = await fetch("/api/requests", { headers: { authorization: `Bearer ${token}` } });
+      if (response.ok) set({ requests: await response.json() });
+      return;
+    }
     const { data } = await supabase.from("waste_requests").select("*").order("created_at", { ascending: false });
     if (data) set({ requests: data.map(rowToRequest) });
+  },
+
+  loadAdminStats: async () => {
+    if (!get().isLocalSession || get().role !== "admin") return;
+    const token = localStorage.getItem("smart-waste.local-admin-token");
+    if (!token) return;
+    const response = await fetch("/api/admin/stats", { headers: { authorization: `Bearer ${token}` } });
+    if (response.ok) {
+      const stats = await response.json();
+      set({ citizenCount: stats.citizens ?? 0, webReportCount: stats.webReports ?? 0, ussdReportCount: stats.ussdReports ?? 0 });
+    }
   },
 
   loadCompanies: async () => {
@@ -193,11 +271,42 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   logout: async () => {
+    if (get().isLocalSession) {
+      localStorage.removeItem("smart-waste.local-admin-token");
+      set({ user: null, isAuthed: false, role: null, isLocalSession: false, requests: [], notifications: [], citizenCount: 0, webReportCount: 0, ussdReportCount: 0, authReady: true });
+      return;
+    }
     await supabase.auth.signOut();
-    set({ user: null, isAuthed: false, role: null, requests: [], notifications: [] });
+    set({ user: null, isAuthed: false, role: null, isLocalSession: false, requests: [], notifications: [] });
   },
 
   addRequest: async (r) => {
+    const state = get();
+    if (state.isLocalSession) {
+      const token = localStorage.getItem("smart-waste.local-admin-token");
+      if (!token) return null;
+      const response = await fetch("/api/requests", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          wasteTypes: r.wasteTypes,
+          province: r.province,
+          district: r.district,
+          sector: r.sector,
+          cell: r.cell,
+          village: r.village,
+          houseNumber: r.houseNumber,
+          description: r.description ?? "",
+          scheduledDate: r.scheduledDate ?? null,
+          timeSlot: r.timeSlot ?? null,
+        }),
+      });
+      if (!response.ok) return null;
+      const request = await response.json() as WasteRequest;
+      set({ requests: [request, ...get().requests] });
+      return request;
+    }
+
     const { data: { user: au } } = await supabase.auth.getUser();
     const userId = au?.id ?? "guest";
     
@@ -259,15 +368,72 @@ export const useAppStore = create<AppState>()((set, get) => ({
     return req;
   },
 
+  addUssdRequest: async (r) => {
+    if (!get().isLocalSession || get().role !== "citizen") return null;
+    const token = localStorage.getItem("smart-waste.local-admin-token");
+    if (!token) return null;
+    const response = await fetch("/api/ussd/report", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        wasteTypes: r.wasteTypes,
+        province: r.province,
+        district: r.district,
+        sector: r.sector,
+        cell: r.cell,
+        village: r.village,
+        houseNumber: r.houseNumber,
+        description: r.description ?? "",
+        scheduledDate: r.scheduledDate ?? null,
+        timeSlot: r.timeSlot ?? null,
+      }),
+    });
+    if (!response.ok) return null;
+    const report = await response.json() as WasteRequest;
+    set({ requests: [report, ...get().requests] });
+    return report;
+  },
+
+  bookCitizenAppointment: async (id, scheduledDate, timeSlot) => {
+    if (!get().isLocalSession || get().role !== "citizen") return false;
+    const token = localStorage.getItem("smart-waste.local-admin-token");
+    if (!token) return false;
+    const response = await fetch(`/api/requests/${encodeURIComponent(id)}/appointment`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ scheduledDate, timeSlot }),
+    });
+    if (!response.ok) return false;
+    const appointment = await response.json();
+    set({ requests: get().requests.map((request) => request.id === id ? { ...request, ...appointment } : request) });
+    return true;
+  },
+
   updateRequest: async (id, patch) => {
+    if (get().isLocalSession) {
+      const token = localStorage.getItem("smart-waste.local-admin-token");
+      if (!token) return false;
+      const response = await fetch(`/api/requests/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!response.ok) return false;
+      set({ requests: get().requests.map((request) => request.id === id ? { ...request, ...patch } : request) });
+      void get().loadRequests();
+      void get().loadAdminStats();
+      return true;
+    }
     const dbPatch: any = {};
     if (patch.status !== undefined) dbPatch.status = patch.status;
     if (patch.collector !== undefined) dbPatch.collector = patch.collector;
     if (patch.scheduledDate !== undefined) dbPatch.scheduled_date = patch.scheduledDate;
     if (patch.timeSlot !== undefined) dbPatch.time_slot = patch.timeSlot;
     if (patch.companyId !== undefined) dbPatch.company_id = patch.companyId;
-    await supabase.from("waste_requests").update(dbPatch).eq("id", id);
+    const { error } = await supabase.from("waste_requests").update(dbPatch).eq("id", id);
+    if (error) return false;
     set({ requests: get().requests.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+    return true;
   },
 
   addCompany: async (c) => {
@@ -279,6 +445,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   pushNotification: async (n) => {
+    if (get().isLocalSession) {
+      set({ notifications: [{
+        id: `local-${Date.now()}`,
+        title: n.title,
+        message: n.message,
+        createdAt: new Date().toISOString(),
+        read: false,
+      }, ...get().notifications] });
+      return;
+    }
     const { data: { user: au } } = await supabase.auth.getUser();
     if (!au) return;
     const { data } = await supabase.from("notifications")
@@ -292,6 +468,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   markAllRead: async () => {
+    if (get().isLocalSession) {
+      set({ notifications: get().notifications.map((notification) => ({ ...notification, read: true })) });
+      return;
+    }
     const { data: { user: au } } = await supabase.auth.getUser();
     if (!au) return;
     await supabase.from("notifications").update({ read: true }).eq("user_id", au.id).eq("read", false);
@@ -324,26 +504,4 @@ export const useAppStore = create<AppState>()((set, get) => ({
 export const nationalIdToEmail = (nid: string) =>
   `${nid.replace(/[^a-zA-Z0-9]/g, "")}@citizen.swm.rw`.toLowerCase();
 
-export const RWANDA_LOCATIONS: Record<string, Record<string, string[]>> = {
-  "Kigali City": {
-    Gasabo: ["Kimironko", "Remera", "Kacyiru", "Kinyinya"],
-    Kicukiro: ["Niboye", "Kanombe", "Gatenga", "Kagarama"],
-    Nyarugenge: ["Nyamirambo", "Kimisagara", "Gitega", "Muhima"],
-  },
-  Northern: {
-    Musanze: ["Muhoza", "Cyuve", "Kimonyi"],
-    Gicumbi: ["Byumba", "Rukomo"],
-  },
-  Southern: {
-    Huye: ["Tumba", "Ngoma", "Mukura"],
-    Muhanga: ["Nyamabuye", "Cyeza"],
-  },
-  Eastern: {
-    Rwamagana: ["Kigabiro", "Muyumbu"],
-    Kayonza: ["Mukarange", "Rwinkwavu"],
-  },
-  Western: {
-    Rubavu: ["Gisenyi", "Rugerero"],
-    Rusizi: ["Kamembe", "Gihundwe"],
-  },
-};
+export { RWANDA_LOCATIONS } from "./rwandaLocationOptions";

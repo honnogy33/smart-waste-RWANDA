@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  ArrowRight, Recycle, Truck, MapPin, Sparkles,
+  ArrowRight, Recycle, Truck, Sparkles,
   ShieldCheck, BarChart3, Bell, Leaf, Users, Award, CheckCircle2,
 } from "lucide-react";
 import heroImg from "@/assets/hero-eco.jpg";
@@ -26,11 +26,15 @@ const Home = () => {
   return (
     <Layout>
       {/* HERO */}
-      <section className="relative overflow-hidden">
-        {/* Gradient overlay on top of global background */}
-        <div className="absolute inset-0 -z-10 bg-gradient-to-br from-emerald-900/80 via-teal-800/75 to-emerald-950/85" />
-        <div className="container py-16 md:py-24 grid lg:grid-cols-2 gap-12 items-center">
-          <div className="text-primary-foreground space-y-6 animate-fade-in">
+      <section className="relative isolate flex min-h-[620px] items-center overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-20 bg-cover bg-center"
+          style={{ backgroundImage: `url(${heroImg})` }}
+        />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-slate-950/85 via-emerald-950/70 to-slate-950/35" />
+        <div className="container relative z-10 grid gap-12 py-16 md:py-24 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+          <div className="max-w-3xl space-y-6 text-white animate-fade-in">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-xs font-semibold">
               <Leaf className="h-3.5 w-3.5" /> National Digital Transformation
             </span>
@@ -57,22 +61,26 @@ const Home = () => {
             </div>
           </div>
 
-          <div className="relative animate-scale-in">
-            <div className="absolute -inset-4 bg-white/20 blur-3xl rounded-full" />
-            <img
-              src={heroImg}
-              alt="Clean green city with recycling and eco-friendly waste collection in Rwanda"
-              width={1536}
-              height={1024}
-              className="relative rounded-3xl shadow-elegant border border-white/30"
-            />
-            <div className="hidden md:flex absolute -bottom-6 -left-6 glass rounded-2xl shadow-elegant p-4 gap-3 animate-float">
-              <div className="h-10 w-10 rounded-xl gradient-eco grid place-items-center">
-                <CheckCircle2 className="h-5 w-5 text-white" />
+          <div className="hidden lg:block animate-scale-in">
+            <div className="glass rounded-xl border-white/30 bg-slate-950/35 p-6 text-white shadow-elegant">
+              <div className="flex items-center gap-3">
+                <div className="grid h-11 w-11 place-items-center rounded-lg bg-emerald-400/20">
+                  <CheckCircle2 className="h-6 w-6 text-emerald-200" />
+                </div>
+                <div>
+                  <p className="text-sm text-white/70">Collection network</p>
+                  <p className="font-semibold">Connected across Rwanda</p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Pickup confirmed</p>
-                <p className="text-sm font-semibold">Tue, 10:00 — Kimironko</p>
+              <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/20 pt-5">
+                <div>
+                  <p className="text-2xl font-bold">30+</p>
+                  <p className="text-xs text-white/70">Districts connected</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">98%</p>
+                  <p className="text-xs text-white/70">On-time pickups</p>
+                </div>
               </div>
             </div>
           </div>
@@ -182,7 +190,7 @@ const Home = () => {
               <Link to="/login"><Sparkles className="mr-2 h-4 w-4" /> Get Started</Link>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <Link to="/admin"><MapPin className="mr-2 h-4 w-4" /> View Coverage</Link>
+              <Link to="/community"><Users className="mr-2 h-4 w-4" /> Community Stories</Link>
             </Button>
           </div>
         </div>

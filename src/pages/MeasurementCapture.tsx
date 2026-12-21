@@ -404,7 +404,7 @@ const MeasurementCapturePage = () => {
                 <div className="space-y-4">
                   <Card className="border-slate-200 bg-slate-50">
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-base">Recent measured records</CardTitle>
+                      <CardTitle className="text-base">Latest measurement</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       {recentMeasurements.length === 0 ? (

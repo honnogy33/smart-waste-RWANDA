@@ -15,6 +15,10 @@ export default defineConfig(({ mode }) => {
         overlay: false,
       },
       proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:5001',
+          changeOrigin: true,
+        },
         // Proxy Supabase requests to avoid CORS issues
         '/supabase': {
           target: env.VITE_SUPABASE_URL || 'https://your-project.supabase.co',
@@ -26,25 +30,23 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       sourcemap: mode === 'development',
-      minify: 'terser',
-      terserOptions: {
-        compress: {
-          drop_console: mode === 'production',
-        },
-      },
+      minify: 'esbuild',
       rollupOptions: {
         output: {
           manualChunks: {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
             'ui-vendor': ['lucide-react', 'sonner', 'clsx', 'tailwind-merge'],
             'charts': ['recharts'],
-            'supabase': ['@supabase/supabase-js', '@supabase/auth-helpers-react'],
+            'supabase': ['@supabase/supabase-js'],
           },
         },
       },
       chunkSizeWarningLimit: 1000,
     },
     plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+    esbuild: {
+      drop: mode === "production" ? ["console"] : [],
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

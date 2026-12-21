@@ -3,6 +3,13 @@ const { createHmac, randomBytes, scryptSync, timingSafeEqual } = require("node:c
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
 const fs = require("node:fs");
+const {
+  getAllProvinces,
+  getDistrictsByProvince,
+  getSectorsByDistrict,
+  getCellsBySector,
+  getVillagesByCell,
+} = require("rwanda-geo");
 const { answerAssistant } = require("./aiAssistant");
 const { applyPhase1Schema } = require("./domain/phase1Schema");
 const { applyPhase2BSchema } = require("./domain/phase2bSchema");
@@ -70,6 +77,38 @@ const verifyPassword = (password, storedHash) => {
   const expected = Buffer.from(expectedHex, "hex");
   const actual = scryptSync(password, salt, expected.length);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+};
+
+const provinceNameAliases = {
+  Southern: "Southern Province",
+  Western: "Western Province",
+  Northern: "Northern Province",
+  Eastern: "Eastern Province",
+};
+
+const findNamedLocation = (locations, name) =>
+  locations.find((location) => location.name.toLowerCase() === String(name || "").trim().toLowerCase());
+
+const resolveLocationPath = (provinceName, districtName, sectorName) => {
+  const canonicalProvinceName = provinceNameAliases[provinceName] || provinceName;
+  const province = findNamedLocation(getAllProvinces(), canonicalProvinceName);
+  if (!province) return null;
+  const district = findNamedLocation(getDistrictsByProvince(province.code), districtName);
+  if (!district) return null;
+  const sector = findNamedLocation(getSectorsByDistrict(district.code), sectorName);
+  return sector ? { province, district, sector } : null;
+};
+
+const resolveRegistrationAddress = (data) => {
+  const locationPath = resolveLocationPath(data.province, data.district, data.sector);
+  if (!locationPath) return null;
+  if (!data.cell && !data.village) return locationPath;
+  if (!data.cell) return null;
+  const cell = findNamedLocation(getCellsBySector(locationPath.sector.code), data.cell);
+  if (!cell) return null;
+  if (!data.village) return { ...locationPath, cell };
+  const village = findNamedLocation(getVillagesByCell(cell.code), data.village);
+  return village ? { ...locationPath, cell, village } : null;
 };
 
 const publicUser = (user) => ({
@@ -164,12 +203,19 @@ const createAdminAuthServer = ({ username, password, jwtSecret = process.env.SMA
   applyPhase2BSchema(db);
 
   if (username && password) {
-    const existingAdmin = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get();
-    if (!existingAdmin) {
+    const configuredUsername = String(username).trim();
+    const configuredAdmin = db.prepare("SELECT id, national_id FROM users WHERE role = 'admin' AND national_id = ?").get(configuredUsername);
+    const existingAdmin = db.prepare("SELECT id, national_id FROM users WHERE role = 'admin' LIMIT 1").get();
+    if (configuredAdmin) {
+      db.prepare("UPDATE users SET password_hash = ?, phone = ? WHERE id = ?").run(hashPassword(password), `admin:${configuredUsername}`, configuredAdmin.id);
+    } else if (existingAdmin) {
+      db.prepare("UPDATE users SET national_id = ?, phone = ?, password_hash = ?, full_name = 'Administrator' WHERE id = ?")
+        .run(configuredUsername, `admin:${configuredUsername}`, hashPassword(password), existingAdmin.id);
+    } else {
       db.prepare(`INSERT INTO users
         (id, full_name, national_id, phone, password_hash, role, created_at)
         VALUES (?, ?, ?, ?, ?, 'admin', ?)`)
-        .run(`admin-${randomBytes(12).toString("hex")}`, "Administrator", username, `admin:${username}`, hashPassword(password), new Date().toISOString());
+        .run(`admin-${randomBytes(12).toString("hex")}`, "Administrator", configuredUsername, `admin:${configuredUsername}`, hashPassword(password), new Date().toISOString());
     }
   }
   const adminUsername = username || db.prepare("SELECT national_id FROM users WHERE role = 'admin' LIMIT 1").get()?.national_id;
@@ -216,6 +262,9 @@ const createAdminAuthServer = ({ username, password, jwtSecret = process.env.SMA
     return { token, user: publicUser(user) };
   };
 
+  const registrationChallenges = new Map();
+  const registrationChallengeAttempts = new Map();
+  const registrationAttempts = new Map();
   const server = createServer((request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     if (request.method === "OPTIONS") {
@@ -328,6 +377,44 @@ const createAdminAuthServer = ({ username, password, jwtSecret = process.env.SMA
     const authHeader = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
     const claims = authHeader && jwtSecret ? verifyToken(authHeader, jwtSecret) : null;
     const currentUser = claims?.sub ? getUserById.get(claims.sub) : null;
+
+    if (request.method === "GET" && url.pathname === "/api/auth/register-challenge") {
+      const recent = (registrationChallengeAttempts.get(address) || []).filter((timestamp) => now - timestamp < 15 * 60 * 1000);
+      if (recent.length >= 30) return sendJson(response, 429, { error: "Too many verification requests. Try again later." });
+      registrationChallengeAttempts.set(address, [...recent, now]);
+      for (const [challengeId, challenge] of registrationChallenges) {
+        if (challenge.expiresAt <= now) registrationChallenges.delete(challengeId);
+      }
+      const firstNumber = randomBytes(1)[0] % 8 + 2;
+      const secondNumber = randomBytes(1)[0] % 8 + 2;
+      const challengeId = randomBytes(24).toString("base64url");
+      registrationChallenges.set(challengeId, {
+        address,
+        answer: firstNumber + secondNumber,
+        issuedAt: now,
+        expiresAt: now + 10 * 60 * 1000,
+      });
+      return sendJson(response, 200, { challengeId, question: `What is ${firstNumber} + ${secondNumber}?` });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/auth/location-options") {
+      const level = url.searchParams.get("level");
+      const locationPath = resolveLocationPath(
+        url.searchParams.get("province"),
+        url.searchParams.get("district"),
+        url.searchParams.get("sector"),
+      );
+      if (!locationPath) return sendJson(response, 400, { error: "Choose a valid province, district, and sector first." });
+      if (level === "cells") {
+        return sendJson(response, 200, { options: getCellsBySector(locationPath.sector.code).map((cell) => cell.name) });
+      }
+      if (level === "villages") {
+        const cell = findNamedLocation(getCellsBySector(locationPath.sector.code), url.searchParams.get("cell"));
+        if (!cell) return sendJson(response, 400, { error: "Choose a valid cell first." });
+        return sendJson(response, 200, { options: getVillagesByCell(cell.code).map((village) => village.name) });
+      }
+      return sendJson(response, 400, { error: "Choose a valid location level." });
+    }
 
     if (request.method === "GET" && url.pathname === "/api/auth/session") {
       return currentUser
@@ -477,9 +564,20 @@ const createAdminAuthServer = ({ username, password, jwtSecret = process.env.SMA
 
         if (request.method === "POST" && url.pathname === "/api/auth/register") {
           const { fullName, nationalId, phone, email = "", password: citizenPassword, province, district, sector, cell = "", village = "", houseNumber = "", requestedRole = "citizen" } = data;
+          const recentRegistrations = (registrationAttempts.get(address) || []).filter((timestamp) => now - timestamp < 15 * 60 * 1000);
+          if (recentRegistrations.length >= 15) return sendJson(response, 429, { error: "Too many registration attempts. Try again later." });
+          registrationAttempts.set(address, [...recentRegistrations, now]);
+          const challengeId = typeof data.challengeId === "string" ? data.challengeId : "";
+          const challenge = registrationChallenges.get(challengeId);
+          registrationChallenges.delete(challengeId);
+          if (typeof data.website === "string" && data.website.trim()) return sendJson(response, 400, { error: "Registration could not be verified." });
+          if (!challenge || challenge.address !== address || challenge.expiresAt < now || now - challenge.issuedAt < 1200 || Number(data.humanAnswer) !== challenge.answer) {
+            return sendJson(response, 400, { error: "Human verification failed or expired. Reopen registration and try again." });
+          }
           if (![fullName, nationalId, phone, citizenPassword, province, district, sector].every((value) => typeof value === "string" && value.trim())) return sendJson(response, 400, { error: "Complete all required registration fields." });
           if (citizenPassword.length < 8) return sendJson(response, 400, { error: "Password must be at least 8 characters." });
           if (nationalId.trim().toLowerCase() === username?.toLowerCase()) return sendJson(response, 400, { error: "That National ID is reserved." });
+          if (!resolveRegistrationAddress(data)) return sendJson(response, 400, { error: "Choose a valid province, district, sector, cell, and village." });
           const id = randomBytes(16).toString("hex");
           try {
             db.prepare(`INSERT INTO users (id, full_name, national_id, phone, email, password_hash, role, province, district, sector, cell, village, house_number, created_at)

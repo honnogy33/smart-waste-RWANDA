@@ -35,6 +35,7 @@ const Report = () => {
   const user = useAppStore((s) => s.user);
   const addRequest = useAppStore((s) => s.addRequest);
   const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     fullName: user?.fullName ?? "",
@@ -42,11 +43,20 @@ const Report = () => {
     province: user?.province ?? "",
     district: user?.district ?? "",
     sector: user?.sector ?? "",
+    cell: user?.cell ?? "",
+    village: user?.village ?? "",
+    houseNumber: user?.houseNumber ?? "",
     description: "",
   });
   const [types, setTypes] = useState<WasteType[]>([]);
   const [date, setDate] = useState<Date | undefined>();
   const [slot, setSlot] = useState<string>("");
+
+  useEffect(() => {
+    if (!submitted) return;
+    const timer = setTimeout(() => navigate("/dashboard"), 5000);
+    return () => clearTimeout(timer);
+  }, [submitted, navigate]);
 
   const set = (k: string, v: string) =>
     setForm((f) => ({
@@ -71,35 +81,37 @@ const Report = () => {
       toast.error("Select at least one waste type.");
       return;
     }
-    const req = await addRequest({
-      userId: user?.id ?? "guest",
-      fullName: form.fullName,
-      phone: form.phone,
-      province: form.province,
-      district: form.district,
-      sector: form.sector,
-      wasteTypes: types,
-      description: form.description,
-      scheduledDate: date?.toISOString(),
-      timeSlot: slot as any,
-    });
-    if (!req) {
-      toast.error("Something went wrong. Please try again.");
-      return;
+    setSubmitting(true);
+    try {
+      const req = await addRequest({
+        userId: user?.id ?? "guest",
+        fullName: form.fullName,
+        phone: form.phone,
+        province: form.province,
+        district: form.district,
+        sector: form.sector,
+        cell: form.cell,
+        village: form.village,
+        houseNumber: form.houseNumber,
+        wasteTypes: types,
+        description: form.description,
+        scheduledDate: date?.toISOString(),
+        timeSlot: slot as any,
+      });
+      if (!req) {
+        toast.error("Something went wrong. Please try again.");
+        return;
+      }
+      setSubmitted(req.id);
+      toast.success("Request submitted successfully! You can track it in your dashboard.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitted(req.id);
-    toast.success("Request submitted successfully! You can track it in your dashboard.");
   };
 
   if (submitted) {
-    // Auto-redirect to dashboard after 5 seconds
-    useEffect(() => {
-      const timer = setTimeout(() => {
-        navigate("/dashboard");
-      }, 5000);
-      return () => clearTimeout(timer);
-    }, [navigate]);
-
     return (
       <Layout>
         <section className="container py-20 max-w-2xl">
@@ -177,6 +189,11 @@ const Report = () => {
                   <SelectTrigger><SelectValue placeholder="Sector" /></SelectTrigger>
                   <SelectContent>{sectors.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                 </Select>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3 mt-3">
+                <Input value={form.cell} onChange={(e) => set("cell", e.target.value)} placeholder="Cell" />
+                <Input value={form.village} onChange={(e) => set("village", e.target.value)} placeholder="Village" />
+                <Input value={form.houseNumber} onChange={(e) => set("houseNumber", e.target.value)} placeholder="Street / house" />
               </div>
             </div>
 
@@ -265,8 +282,8 @@ const Report = () => {
               </div>
             </div>
 
-            <Button type="submit" size="lg" className="w-full gradient-eco border-0 shadow-soft">
-              <Send className="mr-2 h-4 w-4" /> Submit Request
+            <Button type="submit" size="lg" disabled={submitting} className="w-full gradient-eco border-0 shadow-soft">
+              <Send className="mr-2 h-4 w-4" /> {submitting ? "Submitting..." : "Submit Request"}
             </Button>
             <p className="text-xs text-muted-foreground text-center">
               You'll receive an SMS-style notification confirming your pickup.

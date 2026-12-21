@@ -15,6 +15,7 @@ const statusStyles: Record<RequestStatus, string> = {
   Scheduled: "bg-blue-100 text-blue-800 border-blue-200",
   "In Progress": "bg-purple-100 text-purple-800 border-purple-200",
   Completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  Rejected: "bg-rose-100 text-rose-800 border-rose-200",
 };
 
 const Company = () => {

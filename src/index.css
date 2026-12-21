@@ -43,7 +43,7 @@
 
     --gradient-hero: linear-gradient(135deg, hsl(152 70% 36%) 0%, hsl(180 65% 42%) 50%, hsl(200 85% 50%) 100%);
     --gradient-soft: linear-gradient(180deg, hsl(150 60% 96%) 0%, hsl(200 70% 97%) 100%);
-    --gradient-card: linear-gradient(135deg, hsl(0 0% 100%) 0%, hsl(150 40% 98%) 100%);
+    --gradient-card: linear-gradient(135deg, hsl(0 0% 100% / 0.76) 0%, hsl(150 40% 98% / 0.62) 100%);
     --gradient-eco: linear-gradient(135deg, hsl(152 75% 50%) 0%, hsl(142 70% 42%) 100%);
 
     --shadow-soft: 0 4px 20px -8px hsl(152 60% 30% / 0.15);
@@ -90,7 +90,7 @@
 
     --gradient-hero: linear-gradient(135deg, hsl(152 60% 25%) 0%, hsl(180 55% 30%) 50%, hsl(200 70% 35%) 100%);
     --gradient-soft: linear-gradient(180deg, hsl(160 25% 8%) 0%, hsl(200 30% 10%) 100%);
-    --gradient-card: linear-gradient(135deg, hsl(160 25% 10%) 0%, hsl(150 20% 12%) 100%);
+    --gradient-card: linear-gradient(135deg, hsl(160 25% 10% / 0.82) 0%, hsl(150 20% 12% / 0.72) 100%);
     --gradient-eco: linear-gradient(135deg, hsl(152 65% 40%) 0%, hsl(142 60% 35%) 100%);
 
     --shadow-soft: 0 4px 20px -8px hsl(0 0% 0% / 0.3);
@@ -122,6 +122,18 @@
     @apply bg-background text-foreground;
     font-family: 'Inter', system-ui, sans-serif;
   }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    background-color: hsl(0 0% 100% / 0.58) !important;
+    border-color: hsl(var(--border) / 0.82);
+    backdrop-filter: blur(10px);
+  }
+  .dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .dark select,
+  .dark textarea {
+    background-color: hsl(160 25% 5% / 0.42) !important;
+  }
   h1, h2, h3, h4, h5 {
     font-family: 'Poppins', system-ui, sans-serif;
     @apply tracking-tight;
@@ -131,7 +143,7 @@
 @layer utilities {
   .gradient-hero { background: var(--gradient-hero); }
   .gradient-soft { background: var(--gradient-soft); }
-  .gradient-card { background: var(--gradient-card); }
+  .gradient-card { background: var(--gradient-card); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
   .gradient-eco { background: var(--gradient-eco); }
   .text-gradient {
     background: var(--gradient-hero);
@@ -144,9 +156,14 @@
   .shadow-glow { box-shadow: var(--shadow-glow); }
   .transition-smooth { transition: var(--transition-smooth); }
   .glass {
-    background: hsl(0 0% 100% / 0.7);
+    background: hsl(0 0% 100% / 0.72);
+    border: 1px solid hsl(0 0% 100% / 0.52);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+  }
+  .dark .glass {
+    background: hsl(160 25% 8% / 0.76);
+    border-color: hsl(0 0% 100% / 0.12);
   }
 }
 
@@ -162,6 +179,47 @@
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-8px); }
 }
+@keyframes background-drift {
+  0%, 100% { transform: scale(1.02) translate3d(0, 0, 0); }
+  50% { transform: scale(1.09) translate3d(-1.2%, -0.8%, 0); }
+}
+@keyframes ussd-scene-cycle {
+  0%, 34%, 78%, 100% { opacity: 0; }
+  44%, 68% { opacity: 1; }
+}
+.site-background { overflow: hidden; isolation: isolate; background: #d9eadf; }
+.site-background__scene,
+.site-background__wash { position: absolute; inset: -3%; }
+.site-background__scene {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  will-change: transform, opacity;
+}
+.site-background__scene--collection {
+  background-position: center 58%;
+  animation: background-drift 38s ease-in-out infinite;
+}
+.site-background__scene--ussd {
+  background-position: center 48%;
+  animation: background-drift 38s ease-in-out infinite, ussd-scene-cycle 32s ease-in-out infinite;
+  opacity: 0;
+}
+.site-background__wash {
+  inset: 0;
+  background: linear-gradient(120deg, hsl(145 34% 98% / 0.6), hsl(160 28% 96% / 0.5) 52%, hsl(190 24% 97% / 0.62));
+}
+.dark .site-background__wash {
+  background: linear-gradient(120deg, hsl(160 35% 5% / 0.79), hsl(170 30% 7% / 0.72) 52%, hsl(190 28% 7% / 0.8));
+}
+@media (max-width: 640px) {
+  .site-background__scene--ussd { background-position: 100% center; }
+}
 .animate-fade-in { animation: fade-in 0.5s ease-out both; }
 .animate-scale-in { animation: scale-in 0.4s ease-out both; }
 .animate-float { animation: float 4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .site-background__scene { animation: none; }
+  .site-background__scene--ussd { opacity: 0; }
+}
