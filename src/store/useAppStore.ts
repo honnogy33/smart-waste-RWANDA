@@ -323,48 +323,23 @@ export const useAppStore = create<AppState>()((set, get) => ({
       })
       .select().single();
     
-    let req: WasteRequest;
-    
     if (error || !data) {
-      // Supabase failed (RLS policy or network) - create local request
-      console.warn("Supabase insert failed, creating local request:", error?.message || "No data returned");
-      
-      // Generate a local ID
-      const localId = `local-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-      
-      req = {
-        id: localId,
-        userId: userId,
-        fullName: r.fullName,
-        phone: r.phone,
-        province: r.province,
-        district: r.district,
-        sector: r.sector,
-        wasteTypes: r.wasteTypes,
-        description: r.description || "",
-        scheduledDate: r.scheduledDate,
-        timeSlot: r.timeSlot,
-        status: r.scheduledDate ? "Scheduled" : "Pending",
-        collector: null,
-        companyId: null,
-        createdAt: new Date().toISOString(),
-      };
-    } else {
-      // Supabase succeeded
-      req = rowToRequest(data);
+      // Do not report success for an in-memory request that was never persisted.
+      console.error("Waste request could not be saved:", error?.message || "Supabase returned no saved record");
+      return null;
     }
-    
-    // Always add to local state so user sees their request
+
+    const req = rowToRequest(data);
     set({ requests: [req, ...get().requests] });
-    
-    // Push notification (only if authenticated)
+
+    // The app notification is persisted here; SMS delivery requires a separate gateway.
     if (au) {
       await get().pushNotification({
         title: "Request received",
-        message: `Your request ${req.id.slice(0, 8).toUpperCase()} has been received. (SMS sent to ${r.phone})`,
+        message: `Your request ${req.id.slice(0, 8).toUpperCase()} has been received and saved.`,
       });
     }
-    
+
     return req;
   },
 
