@@ -14,29 +14,63 @@ import { RequestStatusTracker } from "@/components/RequestStatusTracker";
 const slots = [
   { id: "Morning (8:00 - 12:00)", label: "Morning", time: "8:00 - 12:00", icon: Sun },
   { id: "Afternoon (13:00 - 17:00)", label: "Afternoon", time: "13:00 - 17:00", icon: Sunset },
-];
+] as const;
+
+type PickupTimeSlot = (typeof slots)[number]["id"];
 
 const Schedule = () => {
   const [date, setDate] = useState<Date | undefined>(new Date(Date.now() + 86400000));
-  const [slot, setSlot] = useState<string>("Morning (8:00 - 12:00)");
-  const { user, addRequest } = useAppStore();
+  const [slot, setSlot] = useState<PickupTimeSlot>("Morning (8:00 - 12:00)");
+  const [submitting, setSubmitting] = useState(false);
+  const { user, role, addRequest } = useAppStore();
   const navigate = useNavigate();
 
-  const confirm = () => {
-    if (!date) return toast.error("Pick a date");
-    addRequest({
-      userId: user?.id ?? "guest",
-      fullName: user?.fullName ?? "Guest User",
-      phone: user?.phone ?? "+250 700 000 000",
-      province: user?.province ?? "Kigali City",
-      district: user?.district ?? "Gasabo",
-      sector: user?.sector ?? "Kimironko",
-      wasteTypes: ["Mixed"],
-      scheduledDate: date.toISOString(),
-      timeSlot: slot as any,
-    });
-    toast.success("Pickup scheduled!");
-    navigate("/dashboard");
+  const confirm = async () => {
+    if (!user) {
+      toast.error("Please sign in before booking a pickup appointment.");
+      navigate("/login", { state: { from: "/schedule" } });
+      return;
+    }
+
+    if (role === "admin" || role === "company") {
+      toast.error("Only citizen accounts can book pickup appointments.");
+      return;
+    }
+
+    if (!date) {
+      toast.error("Pick a date");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const request = await addRequest({
+        userId: user.id,
+        fullName: user.fullName,
+        phone: user.phone,
+        province: user.province,
+        district: user.district,
+        sector: user.sector,
+        cell: user.cell,
+        village: user.village,
+        houseNumber: user.houseNumber,
+        wasteTypes: ["Mixed"],
+        scheduledDate: date.toISOString(),
+        timeSlot: slot,
+      });
+
+      if (!request) {
+        toast.error("Your appointment was not saved. Please try again.");
+        return;
+      }
+
+      toast.success("Pickup appointment saved successfully.");
+      navigate("/dashboard");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save your appointment. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -75,6 +109,7 @@ const Schedule = () => {
                 return (
                   <button
                     key={s.id}
+                    type="button"
                     onClick={() => setSlot(s.id)}
                     className={cn(
                       "flex items-center gap-4 p-4 rounded-2xl border-2 transition-smooth text-left",
@@ -106,8 +141,8 @@ const Schedule = () => {
               </p>
             </div>
 
-            <Button onClick={confirm} size="lg" className="mt-6 gradient-eco border-0 shadow-soft">
-              Confirm Appointment
+            <Button onClick={confirm} disabled={submitting} size="lg" className="mt-6 gradient-eco border-0 shadow-soft">
+              {submitting ? "Saving appointment…" : "Confirm Appointment"}
             </Button>
           </Card>
         </div>
